@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const DEFAULT_TARGET = "https://testflight.apple.com/join/qBj0lEgC";
 
 async function redis(command) {
   const url = process.env.KV_REST_API_URL;
@@ -50,9 +51,10 @@ function page(title, body) {
     *{box-sizing:border-box}
     body{font-family:system-ui,sans-serif;background:#f3f5f7;margin:0;display:grid;place-items:center;min-height:100vh;color:#17202a}
     main{background:white;padding:32px;border-radius:16px;box-shadow:0 8px 30px #0001;width:min(540px,calc(100% - 32px))}
-    h1{margin-top:0}input,button{width:100%;padding:13px;margin-top:12px;border-radius:9px;font-size:16px}
-    input{border:1px solid #b8c1cc}button{border:0;background:#1769e0;color:white;cursor:pointer}
-    button:disabled{opacity:.6}.muted{color:#667085}#result{overflow-wrap:anywhere;margin-top:20px}
+    h1{margin-top:0}button{padding:13px;border-radius:9px;font-size:16px;border:0;background:#1769e0;color:white;cursor:pointer}
+    #create{width:100%;margin-top:12px}button:disabled{opacity:.6}.muted{color:#667085}
+    #result{margin-top:20px}.link-box{display:flex;gap:8px;align-items:center;background:#f3f5f7;padding:10px;border-radius:10px}
+    #generated{min-width:0;flex:1;overflow-wrap:anywhere}.copy{white-space:nowrap;background:#17202a}
   </style>
 </head>
 <body><main><h1>${title}</h1>${body}</main></body>
@@ -61,32 +63,39 @@ function page(title, body) {
 
 const homePage = page(
   "Tạo link dùng một lần",
-  `<p class="muted">Người đầu tiên mở link mới sẽ được chuyển hướng. Sau đó link tự hết hiệu lực.</p>
-  <form id="form">
-    <input id="target" type="url" required placeholder="https://example.com/noi-dung">
-    <button>Tạo link mới</button>
-  </form>
+  `<p class="muted">Tạo link TestFlight dùng một lần. Người đầu tiên mở link sẽ được chuyển hướng, sau đó link tự hết hiệu lực.</p>
+  <form id="form"><button id="create">Tạo link</button></form>
   <div id="result"></div>
   <script>
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const button = form.querySelector("button");
+      const button = document.querySelector("#create");
       button.disabled = true;
       result.textContent = "Đang tạo...";
       try {
         const response = await fetch("/api/links", {
           method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({target: document.querySelector("#target").value})
+          headers: {"Content-Type": "application/json"}
         });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
-        result.innerHTML = "";
-        const label = document.createTextNode("Link dùng một lần: ");
+        const box = document.createElement("div");
+        box.className = "link-box";
         const link = document.createElement("a");
+        link.id = "generated";
         link.href = data.url;
         link.textContent = data.url;
-        result.append(label, link);
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "copy";
+        copy.textContent = "📋 Sao chép";
+        copy.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(data.url);
+          copy.textContent = "✓ Đã chép";
+          setTimeout(() => copy.textContent = "📋 Sao chép", 1500);
+        });
+        box.append(link, copy);
+        result.replaceChildren(box);
       } catch (error) {
         result.textContent = error.message || "Không thể tạo link";
       } finally {
@@ -95,39 +104,6 @@ const homePage = page(
     });
   </script>`
 );
-
-function readBody(request) {
-  if (request.body && typeof request.body === "object") {
-    return Promise.resolve(request.body);
-  }
-  if (typeof request.body === "string") {
-    return Promise.resolve(JSON.parse(request.body));
-  }
-
-  return new Promise((resolve, reject) => {
-    let body = "";
-    request.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 10_000) reject(new Error("Dữ liệu quá lớn"));
-    });
-    request.on("end", () => {
-      try {
-        resolve(JSON.parse(body || "{}"));
-      } catch {
-        reject(new Error("Dữ liệu không hợp lệ"));
-      }
-    });
-    request.on("error", reject);
-  });
-}
-
-function normalizeTarget(value) {
-  const target = new URL(String(value || "").trim());
-  if (!["http:", "https:"].includes(target.protocol)) {
-    throw new Error("Chỉ chấp nhận link http hoặc https");
-  }
-  return target.toString();
-}
 
 module.exports = async function handler(request, response) {
   try {
@@ -139,9 +115,8 @@ module.exports = async function handler(request, response) {
 
     if (request.method === "POST" && requestUrl.pathname === "/api/links") {
       try {
-        const target = normalizeTarget((await readBody(request)).target);
         const token = crypto.randomBytes(24).toString("base64url");
-        await redis(["SET", `one-time-link:${token}`, target]);
+        await redis(["SET", `one-time-link:${token}`, DEFAULT_TARGET]);
 
         return sendJson(response, 201, {
           url: `https://${request.headers.host}/l/${token}`,
