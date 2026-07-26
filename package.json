@@ -2,13 +2,9 @@
   "name": "one-time-link",
   "version": "1.0.0",
   "private": true,
-  "description": "Tạo link chuyển hướng chỉ dùng được một lần",
+  "description": "Tạo link chuyển hướng chỉ dùng được một lần trên Vercel",
   "main": "js.js",
-  "scripts": {
-    "start": "node js.js",
-    "test": "node --test"
-  },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }
