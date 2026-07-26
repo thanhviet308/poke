@@ -129,25 +129,50 @@ module.exports = async function handler(request, response) {
     }
 
     const match = requestUrl.pathname.match(/^\/l\/([A-Za-z0-9_-]{32})$/);
-    if (request.method === "GET" && match) {
-      const target = await redis(["GETDEL", `one-time-link:${match[1]}`]);
-
-      if (target) {
-        response.statusCode = 302;
-        response.setHeader("Location", target);
-        response.setHeader("Cache-Control", "no-store");
-        response.setHeader("Referrer-Policy", "no-referrer");
-        return response.end();
+    if (match && request.method === "GET") {
+      const exists = await redis(["EXISTS", `one-time-link:${match[1]}`]);
+      if (!exists) {
+        return sendHtml(
+          response,
+          410,
+          page(
+            "Link đã hết hiệu lực",
+            "<p>Link này đã được sử dụng hoặc không tồn tại.</p>"
+          )
+        );
       }
 
       return sendHtml(
         response,
-        410,
+        200,
         page(
-          "Link đã hết hiệu lực",
-          "<p>Link này đã được sử dụng hoặc không tồn tại.</p>"
+          "Sẵn sàng mở TestFlight",
+          `<p class="muted">Bấm nút bên dưới để sử dụng link. Sau khi mở, link này sẽ tự hết hiệu lực.</p>
+          <form method="post" action="/l/${match[1]}">
+            <button id="create" type="submit">Mở TestFlight</button>
+          </form>`
         )
       );
+    }
+
+    if (match && request.method === "POST") {
+      const target = await redis(["GETDEL", `one-time-link:${match[1]}`]);
+      if (!target) {
+        return sendHtml(
+          response,
+          410,
+          page(
+            "Link đã hết hiệu lực",
+            "<p>Link này đã được sử dụng hoặc không tồn tại.</p>"
+          )
+        );
+      }
+
+      response.statusCode = 303;
+      response.setHeader("Location", target);
+      response.setHeader("Cache-Control", "no-store");
+      response.setHeader("Referrer-Policy", "no-referrer");
+      return response.end();
     }
 
     return sendJson(response, 404, { error: "Không tìm thấy" });
